@@ -1,0 +1,3 @@
+# Crontab entry for DiskMonitoring
+# Run the disk monitor every 5 minutes and append output to a dedicated log file.
+*/5 * * * * /path/to/DiskMonitoring/bin/disk_check >> /path/to/DiskMonitoring/cron.log 2>&1
