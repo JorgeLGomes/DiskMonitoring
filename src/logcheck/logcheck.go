@@ -1,3 +1,23 @@
+/**
+ * @package main
+ * @file readLogfile.go
+ * @brief Command-line utility for reading, filtering, and analyzing log files.
+ *
+ * This tool supports filtering logs by type, file system path, time lag,
+ * and displaying the last N occurrences. It's designed to handle structured
+ * log lines with a timestamp, type, and path.
+ *
+ * @author Jorge Gomes
+ * @date Created: November 13, 2025
+ * @version 1.0.0
+ *
+ * Change History:
+ * -----------------------------------------------------------------------------
+ * Date        | Version | Author       | Description
+ * -----------------------------------------------------------------------------
+ * 2025-11-13  | 1.0.0   | Jorge Gomes  | Initial structure definition and usage guide.
+ * -----------------------------------------------------------------------------
+ */
 package main
 
 import (
