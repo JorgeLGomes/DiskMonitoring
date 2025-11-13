@@ -1,0 +1,24 @@
+[Unit]
+Description=Filesystem Disk Usage Monitor
+After=network.target
+
+[Service]
+# User and group under which the service will run (use a less privileged user if possible)
+User=root
+Group=root
+
+# The main executable command
+# Change /usr/local/bin/disk_monitor to your compiled program path
+ExecStart=/usr/local/bin/disk_check
+
+# Directory where the program will look for paths.conf and write monitor.log
+# Set this to the directory containing your paths.conf file
+WorkingDirectory=/var/log/diskmonitor
+
+# Restart policy: If the program fails, attempt to restart it
+Restart=always
+RestartSec=600
+
+[Install]
+# Enable service to start automatically at boot
+WantedBy=multi-user.target
