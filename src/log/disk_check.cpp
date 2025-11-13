@@ -1,3 +1,24 @@
+/**
+ * @file DiskMonitoring.cpp
+ * @brief Utility for monitoring disk usage on POSIX systems (Linux/Unix).
+ *
+ * This program checks the disk utilization of specified mount points against
+ * configurable warning and critical thresholds and generates a log.
+ * It also includes a function to simulate sending an email alert upon
+ * crossing a critical threshold.
+ *
+ * @author Jorge Gomes
+ * @date Created: November 12, 2025
+ * @version 1.0.0
+ *
+ * Change History:
+ * -----------------------------------------------------------------------------
+ * Date        | Version | Author       | Description
+ * -----------------------------------------------------------------------------
+ * 2025-11-12  | 1.0.0   | Jorge Gomes  | Initial creation of disk monitoring utility.
+ * -----------------------------------------------------------------------------
+ */
+
 #include <iostream>
 #include <iomanip>
 #include <vector>
