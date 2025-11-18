@@ -29,6 +29,7 @@
 #include <sys/statvfs.h> // POSIX standard for filesystem statistics
 #include <ctime>        // Required for time functions (timestamp)
 #include <algorithm>    // Required for std::swap
+#include <cstdlib> // Required for getenv()
 
 using namespace std;
 
@@ -87,29 +88,46 @@ struct MonitorConfig {
 
 /**
  * @brief Reads a list of filesystem paths and their corresponding thresholds from a configuration file.
- * Expected format per line: <filesystem_path> <warn_percentage> <critical_percentage>
- * @param filename The name of the configuration file.
+ * Expected format:
+ * Line 1: <log_file_path>
+ * Subsequent lines: <filesystem_path> <warn_percentage> <critical_percentage>
+ * @param filename The name of the configuration file (e.g., paths.conf).
+ * @param logFilePath Reference to a string to store the read log file path. <-- FIX 1: ADDED PARAMETER
  * @return A vector of MonitorConfig structures.
  */
-vector<MonitorConfig> readPathsFromFile(const string& filename) {
+vector<MonitorConfig> readPathsFromFile(const string& filename, string& logFilePath) {
     vector<MonitorConfig> configs;
     ifstream file(filename);
     string line;
+    bool logPathRead = false;
 
     if (!file.is_open()) {
-        // Fallback if the configuration file cannot be found or opened
         cerr << "Warning: Could not open config file '" << filename << "'. Falling back to monitoring only '/' with default thresholds." << endl;
-        configs.push_back({"/", DEFAULT_WARN_THRESHOLD, DEFAULT_CRITICAL_THRESHOLD}); 
+        logFilePath = "monitor.log"; // Default log path on fallback
+        configs.push_back({"/", DEFAULT_WARN_THRESHOLD, DEFAULT_CRITICAL_THRESHOLD});
         return configs;
     }
 
     while (getline(file, line)) {
         if (!line.empty() && line[0] != '#') { // Ignore empty lines and comments
             stringstream ss(line);
+            
+            if (!logPathRead) {
+                // Task 1: Read the Log File Path from the first valid line
+                ss >> logFilePath;
+                if (logFilePath.empty()) {
+                    cerr << "Warning: Log file path not found in config. Using default 'monitor.log'." << endl;
+                    logFilePath = "monitor.log";
+                }
+                logPathRead = true;
+                continue; // Move to the next line to read paths
+            }
+
+            // Task 2: Read Filesystem Paths and Thresholds
             string path;
             double warnThreshold;
             double criticalThreshold;
-            
+
             // 1. Try to read the path
             if (ss >> path) {
                 // 2. Try to read the warn threshold. If it fails, use the default.
@@ -117,13 +135,13 @@ vector<MonitorConfig> readPathsFromFile(const string& filename) {
                     warnThreshold = DEFAULT_WARN_THRESHOLD;
                     cerr << "Warning: No valid WARN threshold found for '" << path << "'. Using default: " << DEFAULT_WARN_THRESHOLD << "%." << endl;
                 }
-                
+
                 // 3. Try to read the critical threshold. If it fails, use the default.
                 if (!(ss >> criticalThreshold)) {
                     criticalThreshold = DEFAULT_CRITICAL_THRESHOLD;
                     cerr << "Warning: No valid CRITICAL threshold found for '" << path << "'. Using default: " << DEFAULT_CRITICAL_THRESHOLD << "%." << endl;
                 }
-                
+
                 // Simple validation: Ensure warn threshold is not higher than critical threshold
                 if (warnThreshold > criticalThreshold) {
                     cerr << "Warning: WARN threshold (" << warnThreshold << ") is higher than CRITICAL threshold (" << criticalThreshold << ") for '" << path << "'. Swapping values for safety." << endl;
@@ -134,11 +152,17 @@ vector<MonitorConfig> readPathsFromFile(const string& filename) {
             }
         }
     }
-    
+
     // Check if the file was opened but contained no valid configurations
     if (configs.empty()) {
         cerr << "Warning: Config file '" << filename << "' is empty or invalid. Falling back to monitoring only '/' with default thresholds." << endl;
         configs.push_back({"/", DEFAULT_WARN_THRESHOLD, DEFAULT_CRITICAL_THRESHOLD});
+    }
+    
+    // Fallback if file was opened but log path wasn't found (e.g., only comments)
+    if (!logPathRead) {
+        cerr << "Warning: Log file path not found in config. Using default 'monitor.log'." << endl;
+        logFilePath = "monitor.log";
     }
 
     return configs;
@@ -205,11 +229,13 @@ void sendEmailAlert(const string& path, double usage, double criticalThreshold) 
 
 /**
  * @brief Generates a log entry and appends it to the monitor log file.
+ * NOTE: The MONITOR_LOG_FILE constant is now replaced by a function parameter.
+ * @param logFilePath The path to the monitor log file.
  * @param info Disk usage information.
  * @param warnThreshold The warning threshold set for this path.
  * @param criticalThreshold The critical threshold set for this path.
  */
-void logMonitorStatus(const DiskInfo& info, double warnThreshold, double criticalThreshold) {
+void logMonitorStatus(const string& logFilePath, const DiskInfo& info, double warnThreshold, double criticalThreshold) {
     // Determine current time
     time_t now = time(0);
     tm* ltm = localtime(&now);
@@ -235,15 +261,15 @@ void logMonitorStatus(const DiskInfo& info, double warnThreshold, double critica
              << " Usage: " << fixed << setprecision(2) << info.usedPercent
              << "%" << endl;
 
-    // Append to the log file
-    ofstream logfile(MONITOR_LOG_FILE, ios::app); // ios::app ensures appending
+    // Append to the log file using the dynamic logFilePath
+    ofstream logfile(logFilePath, ios::app); // ios::app ensures appending
     if (logfile.is_open()) {
-	if (status != "[NORMAL]") { 
-        	logfile << log_line.str();
-        	logfile.close();
-	}
+        if (status != "[NORMAL]") {
+                logfile << log_line.str();
+                logfile.close();
+        }
     } else {
-        cerr << "Error: Could not open log file for writing: " << MONITOR_LOG_FILE << endl;
+        cerr << "Error: Could not open log file for writing: " << logFilePath << endl;
     }
 }
 
@@ -260,15 +286,39 @@ void printDiskInfo(const DiskInfo& info) {
          << endl;
 }
 
-int main() {
+int main(int argc, char* argv[]) {
     // Define the name of the configuration file.
-    const string PATH_CONFIG_FILE = "paths.conf";
+    string pathConfigFile;
+    string default_path = "/DiskMonitoring/config/paths.conf"; // Only the non-home part
+
+    if (argc > 1) {
+        // Option A: Use argument if provided
+        pathConfigFile = argv[1];
+        cout << "Usando arquivo de configuracao: " << pathConfigFile << endl;
+    } else {
+        // Option B: Construct default path using $HOME environment variable
+        const char* home_dir = std::getenv("HOME");
+
+        if (home_dir != nullptr) {
+            // Correctly build the absolute path: $HOME + /DiskMonitoring/conf/paths.conf
+            pathConfigFile = string(home_dir) + default_path;
+        } else {
+            // Fallback if HOME is not set (highly unlikely on Linux)
+            pathConfigFile = "/home/jorge" + default_path;
+        }
+
+        cerr << "Aviso: Nenhum argumento fornecido. Usando caminho padrao: " << pathConfigFile << endl;
+    }
+
+    // Declare the variable to hold the log file path
+    string monitorLogFile; // <-- FIX 2: DECLARED log file path variable
 
     // Read paths and their thresholds from the file.
-    vector<MonitorConfig> configs = readPathsFromFile(PATH_CONFIG_FILE);
-    
+    vector<MonitorConfig> configs = readPathsFromFile(pathConfigFile, monitorLogFile);
+
     // Print Header
     cout << "Filesystem Monitor" << endl;
+    cout << "Log File Destination: " << monitorLogFile << endl; // Display the path
     cout << "---------------------------------------------------------" << endl;
     cout << left << setw(15) << "Filesystem"
          << setw(10) << "Total"
@@ -283,9 +333,14 @@ int main() {
         DiskInfo info = getDiskUsage(config.path);
         if (info.total > 0) {
             printDiskInfo(info);
-            
-            // Log the status, passing both thresholds
-            logMonitorStatus(info, config.warnThreshold, config.criticalThreshold);
+
+            // Critical check for email alert
+            if (info.usedPercent >= config.criticalThreshold) {
+                sendEmailAlert(config.path, info.usedPercent, config.criticalThreshold);
+            }
+
+            // FIX 4: PASSED monitorLogFile to logMonitorStatus
+            logMonitorStatus(monitorLogFile, info, config.warnThreshold, config.criticalThreshold);
         } else {
             // Note: Error message is printed inside getDiskUsage.
         }
@@ -295,4 +350,3 @@ int main() {
 
     return 0;
 }
-
