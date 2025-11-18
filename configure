@@ -1,0 +1,9 @@
+#!/bin/bash
+
+dir_root=`pwd`
+
+cat << EOF > ${dir_root}/crontab/cronfile
+# Crontab entry for DiskMonitoring
+# Run the disk monitor every 10 minutes.
+*/10 * * * * ${dir_root}/bin/disk_check > /dev/null 2>&1
+EOF
